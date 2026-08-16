@@ -74,6 +74,8 @@ def ingest_paper(
 
         record = registry.get(arxiv_id)
         vectorstore = vectorstore_manager.get_collection(record["collection_name"])
+        if force:
+            vectorstore.reset_collection()
         indexer = VectorDBIndexer(vectorstore)
         chunk_counts = indexer.index_chunks(chunks)
 

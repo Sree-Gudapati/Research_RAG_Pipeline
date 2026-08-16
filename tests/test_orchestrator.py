@@ -86,6 +86,19 @@ def test_ingest_paper_force_reingests(tmp_path):
     assert shadow_gen.calls == 2
 
 
+def test_ingest_paper_force_reingest_does_not_duplicate_chunks(tmp_path):
+    registry, manager = _setup(tmp_path)
+    ingestor = FakeIngestor(str(tmp_path), "tests/fixtures/minimal_paper.html")
+    shadow_gen = FakeShadowGenerator()
+
+    ingest_paper("test-paper", registry, manager, ingestor, shadow_gen)
+    ingest_paper("test-paper", registry, manager, ingestor, shadow_gen, force=True)
+
+    record = registry.get("test-paper")
+    assert record["chunk_counts"] == {"text": 1}
+    assert manager.get_collection(record["collection_name"])._collection.count() == 1
+
+
 def test_ingest_paper_marks_failed_on_exception(tmp_path):
     registry, manager = _setup(tmp_path)
     ingestor = FailingIngestor(str(tmp_path), "tests/fixtures/minimal_paper.html")
