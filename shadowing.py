@@ -23,7 +23,7 @@ class SemanticShadowGenerator:
         if gemini_api_key:
             import google.generativeai as genai
             genai.configure(api_key=gemini_api_key)
-            self.vision_model = genai.GenerativeModel('gemini-1.5-flash-8b')
+            self.vision_model = genai.GenerativeModel('gemini-2.5-flash')
         else:
             self.vision_model = None
             logger.warning("No Gemini API key provided. Image shadowing will fail or return placeholders.")
@@ -38,27 +38,22 @@ class SemanticShadowGenerator:
         
         # Prompt for images
         self.img_prompt = PromptTemplate.from_template(
-            "You are an expert academic researcher. Please analyze this figure from a research paper. "
+            "You are an expert academic researcher. Analyze this research image and perform OCR on all text labels, box inputs, keys. values and flow arrows in the diagram. "
             "The original caption provided by the authors is: '{caption}'.\n"
             "Describe the visual contents of the image in detail, ensuring your description is highly searchable "
             "for someone querying a vector database."
         )
 
     def generate_equation_shadow(self, chunk: EquationChunk) -> str:
-        """Uses local Ollama LLM to generate equation description."""
+        """Uses Gemini Vision API to generate equation description from text."""
+        if not self.vision_model:
+            return "Gemini model not configured."
+            
         prompt = self.eq_prompt.format(latex=chunk.raw_latex)
         
-        payload = {
-            "model": "llama3.2", # Assuming a standard fast local model
-            "prompt": prompt,
-            "stream": False
-        }
-        
         try:
-            response = requests.post(f"{self.ollama_url}/api/generate", json=payload)
-            response.raise_for_status()
-            result = response.json().get("response", "")
-            return result.strip()
+            response = self.vision_model.generate_content(prompt)
+            return response.text.strip()
         except Exception as e:
             logger.error(f"Failed to generate equation shadow: {e}")
             return "Equation shadow generation failed."

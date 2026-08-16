@@ -20,7 +20,8 @@ class RouteQuery(BaseModel):
 class SemanticRouter:
     def __init__(self, llm=None):
         # We use a fast LLM for routing
-        self.llm = llm or ChatOllama(model="llama3.2", temperature=0)
+        self.llm = llm or ChatOllama(model="llama3.2", temperature=0,  num_predict=1024,
+        num_ctx=4096)
         
         system = """You are an expert at routing a user question to the appropriate data sources.
         Based on the question, choose the relevant chunk types to search in our vector database.
@@ -44,7 +45,8 @@ class SemanticRouter:
 
 class QueryDecomposer:
     def __init__(self, llm=None):
-        self.llm = llm or ChatOllama(model="llama3.2", temperature=0)
+        self.llm = llm or ChatOllama(model="llama3.2", temperature=0,  num_predict=1024,
+        num_ctx=4096)
         
         # Directly adapted from rag_from_scratch_5_to_9.ipynb
         template = """You are a helpful assistant that generates multiple sub-questions related to an input question. \n
@@ -99,13 +101,14 @@ class HybridRetriever:
 
 class SynthesisChain:
     def __init__(self, llm=None):
-        self.llm = llm or ChatOllama(model="llama3.2", temperature=0) # Use local model for synthesis
+        self.llm = llm or ChatOllama(model="llama3.2", temperature=0,  num_predict=1024,
+        num_ctx=4096) # Use local model for synthesis
         
         template = """Here is the question you need to answer:
         \n --- \n {question} \n --- \n
         Here is the structurally retrieved context from the academic paper:
         \n --- \n {context} \n --- \n
-        Answer the question comprehensively based on the context above. If equations or figures are referenced, explain them clearly."""
+        Answer the question comprehensively using only the context provided. If equations or figures are referenced, explain them clearly using the context only."""
         
         self.prompt = ChatPromptTemplate.from_template(template)
         self.chain = self.prompt | self.llm | StrOutputParser()
