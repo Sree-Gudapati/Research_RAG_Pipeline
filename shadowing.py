@@ -1,14 +1,10 @@
 import os
-import requests
-import json
 import logging
 from typing import List
+from collections import Counter
 
-# Using standard LangChain components as per examples/ directory patterns
 from langchain_core.prompts import PromptTemplate
 from langchain_chroma import Chroma
-from langchain_community.embeddings import OllamaEmbeddings
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 # Local imports
 from models import BaseChunk, EquationChunk, ImageChunk, TextChunk
@@ -23,7 +19,7 @@ class SemanticShadowGenerator:
         if gemini_api_key:
             import google.generativeai as genai
             genai.configure(api_key=gemini_api_key)
-            self.vision_model = genai.GenerativeModel('gemini-1.5-flash-8b')
+            self.vision_model = genai.GenerativeModel('gemini-2.5-flash')
         else:
             self.vision_model = None
             logger.warning("No Gemini API key provided. Image shadowing will fail or return placeholders.")
@@ -38,27 +34,22 @@ class SemanticShadowGenerator:
         
         # Prompt for images
         self.img_prompt = PromptTemplate.from_template(
-            "You are an expert academic researcher. Please analyze this figure from a research paper. "
+            "You are an expert academic researcher. Analyze this research image and perform OCR on all text labels, box inputs, keys. values and flow arrows in the diagram. "
             "The original caption provided by the authors is: '{caption}'.\n"
             "Describe the visual contents of the image in detail, ensuring your description is highly searchable "
             "for someone querying a vector database."
         )
 
     def generate_equation_shadow(self, chunk: EquationChunk) -> str:
-        """Uses local Ollama LLM to generate equation description."""
+        """Uses Gemini Vision API to generate equation description from text."""
+        if not self.vision_model:
+            return "Gemini model not configured."
+            
         prompt = self.eq_prompt.format(latex=chunk.raw_latex)
         
-        payload = {
-            "model": "llama3.2", # Assuming a standard fast local model
-            "prompt": prompt,
-            "stream": False
-        }
-        
         try:
-            response = requests.post(f"{self.ollama_url}/api/generate", json=payload)
-            response.raise_for_status()
-            result = response.json().get("response", "")
-            return result.strip()
+            response = self.vision_model.generate_content(prompt)
+            return response.text.strip()
         except Exception as e:
             logger.error(f"Failed to generate equation shadow: {e}")
             return "Equation shadow generation failed."
@@ -99,35 +90,30 @@ class SemanticShadowGenerator:
         return chunks
 
 class VectorDBIndexer:
-    def __init__(self, persist_directory: str = "chroma_db"):
-        # We use a fully local embedding model
-        self.embeddings = OllamaEmbeddings(model='nomic-embed-text')
-        #self.embeddings = GoogleGenerativeAIEmbeddings(model="gemini-embedding-001")
+    def __init__(self, vectorstore: Chroma):
+        self.vectorstore = vectorstore
 
-        self.vectorstore = Chroma(
-            collection_name="rag_collection",
-            embedding_function=self.embeddings,
-            persist_directory=persist_directory
-        )
-
-    def index_chunks(self, chunks: List[BaseChunk]):
+    def index_chunks(self, chunks: List[BaseChunk]) -> dict:
         """
-        Inserts typed chunks into the vector database.
+        Inserts typed chunks into this indexer's vector store collection.
         Metadata is strictly preserved for routing and structural expansion.
+        Returns a count of indexed chunks per chunk_type.
         """
         texts = [chunk.embedding_text for chunk in chunks]
-        
-        # Serialize metadata for ChromaDB (must be strings, ints, or floats)
+
         metadatas = [
             {
                 "chunk_id": chunk.chunk_id,
                 "paper_id": chunk.paper_id,
                 "chunk_type": chunk.chunk_type,
-                "section_path": " > ".join(chunk.section_path) # Join list into string
+                "section_path": " > ".join(chunk.section_path),
             }
             for chunk in chunks
         ]
-        
+
         logger.info(f"Indexing {len(chunks)} chunks into Vector DB...")
-        self.vectorstore.add_texts(texts=texts, metadatas=metadatas)
+        if texts:
+            self.vectorstore.add_texts(texts=texts, metadatas=metadatas)
         logger.info("Indexing complete.")
+
+        return dict(Counter(chunk.chunk_type for chunk in chunks))
