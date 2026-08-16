@@ -9,7 +9,8 @@ chrome_langchain_db/
 
 # Data & OS files
 .DS_Store
-lectures/  # Don't upload your lecture PDFs if they are copyrighted
+# Don't upload your lecture PDFs if they are copyrighted
+lectures/
 
 # Secrets
 .env

@@ -1,5 +1,7 @@
 import argparse
+import logging
 import os
+import sys
 
 from dotenv import load_dotenv
 
@@ -32,6 +34,7 @@ def _cmd_ingest(args, registry, vectorstore_manager):
         shadow_generator,
         force=args.force,
     )
+    print(f"Ingested {args.arxiv_id}.")
 
 
 def _cmd_query(args, registry, vectorstore_manager):
@@ -72,10 +75,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main():
+    logging.basicConfig(level=logging.INFO)
     load_dotenv()
     args = build_parser().parse_args()
     registry, vectorstore_manager = _build_dependencies()
-    args.handler(args, registry, vectorstore_manager)
+    try:
+        args.handler(args, registry, vectorstore_manager)
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

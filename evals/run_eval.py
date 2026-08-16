@@ -63,19 +63,21 @@ class NaiveRagPipeline:
 def run_evaluation():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     parent_dir = os.path.dirname(script_dir)
-    db_path = os.path.join(parent_dir, "chroma_db_test")
+    db_path = os.environ.get("RAG_CHROMA_DIR", os.path.join(parent_dir, "chroma_db"))
+    registry_db_path = os.environ.get("RAG_REGISTRY_DB", os.path.join(parent_dir, "registry.db"))
     eval_set_path = os.path.join(script_dir, "eval_set.json")
     results_path = os.path.join(script_dir, "results.md")
 
-    if not os.path.exists(db_path):
-        logger.error(f"Vector DB not found at {db_path}. Please run: python cli.py ingest 1706.03762")
+    logger.info("Loading Vector DB...")
+    registry = PaperRegistry(db_path=registry_db_path)
+    vsm = VectorStoreManager(persist_directory=db_path)
+
+    record = registry.get("1706.03762")
+    if record is None or record["status"] != "complete":
+        logger.error("Paper 1706.03762 is not ingested yet. Please run: python cli.py ingest 1706.03762")
         return
 
-    logger.info("Loading Vector DB...")
-    registry = PaperRegistry(db_path=os.path.join(parent_dir, "chroma_db_test", "registry.db"))
-    vsm = VectorStoreManager(persist_directory=db_path)
-    registry.upsert_status("1706.03762", "complete")
-    indexer = VectorDBIndexer(vsm.get_collection(registry.get("1706.03762")["collection_name"]))
+    indexer = VectorDBIndexer(vsm.get_collection(record["collection_name"]))
 
     logger.info("Initializing Pipelines...")
     naive_pipeline = NaiveRagPipeline(vectorstore=indexer.vectorstore)
