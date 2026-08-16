@@ -51,18 +51,7 @@ class HtmlParser:
             self._process_figure(fig, path, chunks)
 
     def _process_paragraph(self, para, path: List[str], chunks: List[BaseChunk]) -> None:
-        eq_container = para.find(class_="ltx_eqn_table", recursive=False)
-        if eq_container is not None:
-            self._process_equation(eq_container, path, chunks)
-            return
-
-        for cls in self.LIST_CLASSES:
-            wrapper = para.find(class_=cls, recursive=False)
-            if wrapper is not None:
-                for item in wrapper.find_all(class_="ltx_item", recursive=False):
-                    self._process_content(item, path, chunks)
-                return
-
+        # Process direct text first (if present)
         p_tag = para.find("p", class_="ltx_p", recursive=False)
         if p_tag is not None:
             text_content = p_tag.get_text(strip=True)
@@ -76,6 +65,19 @@ class HtmlParser:
                         embedding_text=text_content,
                     )
                 )
+
+        # Process equation container if present (independent of text/list)
+        eq_container = para.find(class_="ltx_eqn_table", recursive=False)
+        if eq_container is not None:
+            self._process_equation(eq_container, path, chunks)
+
+        # Process list wrapper if present (independent of text/equation)
+        for cls in self.LIST_CLASSES:
+            wrapper = para.find(class_=cls, recursive=False)
+            if wrapper is not None:
+                for item in wrapper.find_all(class_="ltx_item", recursive=False):
+                    self._process_content(item, path, chunks)
+                break
 
     def _process_equation(self, eq_container, path: List[str], chunks: List[BaseChunk]) -> None:
         # Each row is one line of the equation (a group has several aligned

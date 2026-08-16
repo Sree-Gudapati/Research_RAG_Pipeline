@@ -12,7 +12,7 @@ def _parse():
 def test_chunk_type_counts():
     chunks = _parse()
     counts = Counter(c.chunk_type for c in chunks)
-    assert counts == Counter(text=62, equation=7, image=5)
+    assert counts == Counter(text=63, equation=7, image=5)
 
 
 def test_no_duplicate_text_content():
@@ -64,3 +64,9 @@ def test_top_level_section_has_no_nested_path():
     chunks = _parse()
     intro_chunks = [c for c in chunks if c.section_path == ["1Introduction"]]
     assert len(intro_chunks) > 0
+
+
+def test_paragraph_lead_in_text_before_list_is_captured():
+    chunks = _parse()
+    texts = [c.content for c in chunks if c.chunk_type == "text"]
+    assert any("three different ways" in t for t in texts)
