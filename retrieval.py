@@ -112,10 +112,11 @@ class HybridRetriever:
         In a real database, we would query: SELECT * WHERE section_path == doc.metadata.section_path
         Here, we mock the expansion by returning the metadata explicitly.
         """
+        paper_id = doc.metadata.get('paper_id', 'unknown_paper')
         section = doc.metadata.get('section_path', 'Unknown Section')
         chunk_type = doc.metadata.get('chunk_type', 'text')
 
-        expanded_context = f"[Section: {section}] [Type: {chunk_type}]\n{doc.page_content}\n"
+        expanded_context = f"[Paper: {paper_id}] [Section: {section}] [Type: {chunk_type}]\n{doc.page_content}\n"
         return expanded_context
 
 # --- 4.5 Final Synthesis ---
@@ -127,9 +128,11 @@ class SynthesisChain:
         
         template = """Here is the question you need to answer:
         \n --- \n {question} \n --- \n
-        Here is the structurally retrieved context from the academic paper:
+        Here is the structurally retrieved context. It may span one or more academic papers;
+        each passage below is tagged with its source paper as [Paper: <arxiv_id>]:
         \n --- \n {context} \n --- \n
-        Answer the question comprehensively using only the context provided. If equations or figures are referenced, explain them clearly using the context only."""
+        Answer the question comprehensively using only the context provided. If equations or figures are referenced, explain them clearly using the context only.
+        If the context includes passages from more than one paper, be clear about which paper each part of your answer draws from."""
         
         self.prompt = ChatPromptTemplate.from_template(template)
         self.chain = self.prompt | self.llm | StrOutputParser()
