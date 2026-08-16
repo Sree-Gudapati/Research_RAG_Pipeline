@@ -1,5 +1,3 @@
-import sqlite3
-
 import pytest
 
 from registry import PaperRegistry, sanitize_collection_name
@@ -11,6 +9,18 @@ def test_sanitize_collection_name_replaces_invalid_characters():
 
 def test_sanitize_collection_name_keeps_valid_characters():
     assert sanitize_collection_name("1706.03762") == "paper_1706.03762"
+
+
+def test_sanitize_collection_name_strips_trailing_non_alphanumeric():
+    # Paper ID ending in characters that are invalid for Chroma collection names
+    # After substitution, might end with _, -, or .
+    assert sanitize_collection_name("paper_id/") == "paper_paper_id"
+    assert sanitize_collection_name("paper_id?") == "paper_paper_id"
+    assert sanitize_collection_name("paper_id-") == "paper_paper_id"
+    assert sanitize_collection_name("paper_id.") == "paper_paper_id"
+    # Ensure result always ends in alphanumeric
+    result = sanitize_collection_name("arxiv/123/")
+    assert result[-1].isalnum(), f"Result {result} should end with alphanumeric character"
 
 
 def test_get_returns_none_for_unknown_paper(tmp_path):

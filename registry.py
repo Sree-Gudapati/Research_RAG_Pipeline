@@ -15,6 +15,7 @@ VALID_STATUSES = {
 }
 
 _INVALID_CHARS = re.compile(r"[^a-zA-Z0-9._-]")
+_TRAILING_NON_ALNUM = re.compile(r"[^a-zA-Z0-9]+$")
 
 
 def sanitize_collection_name(paper_id: str) -> str:
@@ -26,7 +27,10 @@ def sanitize_collection_name(paper_id: str) -> str:
     arXiv ids like "hep-th/9901001" contain a "/").
     """
     sanitized = _INVALID_CHARS.sub("_", paper_id)
-    return f"paper_{sanitized}"[:512]
+    # Strip trailing non-alphanumeric characters to guarantee valid ending
+    result = f"paper_{sanitized}"[:512]
+    result = _TRAILING_NON_ALNUM.sub("", result)
+    return result
 
 
 class PaperRegistry:
@@ -40,20 +44,24 @@ class PaperRegistry:
         return conn
 
     def _init_schema(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS papers (
-                    paper_id        TEXT PRIMARY KEY,
-                    status          TEXT NOT NULL,
-                    collection_name TEXT NOT NULL UNIQUE,
-                    chunk_counts    TEXT,
-                    error_message   TEXT,
-                    created_at      TEXT NOT NULL,
-                    updated_at      TEXT NOT NULL
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS papers (
+                        paper_id        TEXT PRIMARY KEY,
+                        status          TEXT NOT NULL,
+                        collection_name TEXT NOT NULL UNIQUE,
+                        chunk_counts    TEXT,
+                        error_message   TEXT,
+                        created_at      TEXT NOT NULL,
+                        updated_at      TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
+        finally:
+            conn.close()
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict:
@@ -64,11 +72,15 @@ class PaperRegistry:
         return record
 
     def get(self, paper_id: str) -> Optional[dict]:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM papers WHERE paper_id = ?", (paper_id,)
-            ).fetchone()
-            return self._row_to_dict(row) if row else None
+        conn = self._connect()
+        try:
+            with conn:
+                row = conn.execute(
+                    "SELECT * FROM papers WHERE paper_id = ?", (paper_id,)
+                ).fetchone()
+                return self._row_to_dict(row) if row else None
+        finally:
+            conn.close()
 
     def upsert_status(
         self,
@@ -88,30 +100,42 @@ class PaperRegistry:
             else (json.dumps(existing["chunk_counts"]) if existing and existing["chunk_counts"] else None)
         )
 
-        with self._connect() as conn:
-            if existing:
-                conn.execute(
-                    "UPDATE papers SET status = ?, error_message = ?, chunk_counts = ?, updated_at = ? "
-                    "WHERE paper_id = ?",
-                    (status, error_message, chunk_counts_json, now, paper_id),
-                )
-            else:
-                collection_name = sanitize_collection_name(paper_id)
-                conn.execute(
-                    "INSERT INTO papers "
-                    "(paper_id, status, collection_name, chunk_counts, error_message, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (paper_id, status, collection_name, chunk_counts_json, error_message, now, now),
-                )
+        conn = self._connect()
+        try:
+            with conn:
+                if existing:
+                    conn.execute(
+                        "UPDATE papers SET status = ?, error_message = ?, chunk_counts = ?, updated_at = ? "
+                        "WHERE paper_id = ?",
+                        (status, error_message, chunk_counts_json, now, paper_id),
+                    )
+                else:
+                    collection_name = sanitize_collection_name(paper_id)
+                    conn.execute(
+                        "INSERT INTO papers "
+                        "(paper_id, status, collection_name, chunk_counts, error_message, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (paper_id, status, collection_name, chunk_counts_json, error_message, now, now),
+                    )
+        finally:
+            conn.close()
 
     def list_complete(self) -> list[str]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT paper_id FROM papers WHERE status = 'complete'"
-            ).fetchall()
-            return [row["paper_id"] for row in rows]
+        conn = self._connect()
+        try:
+            with conn:
+                rows = conn.execute(
+                    "SELECT paper_id FROM papers WHERE status = 'complete'"
+                ).fetchall()
+                return [row["paper_id"] for row in rows]
+        finally:
+            conn.close()
 
     def list_all(self) -> list[dict]:
-        with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM papers ORDER BY created_at").fetchall()
-            return [self._row_to_dict(row) for row in rows]
+        conn = self._connect()
+        try:
+            with conn:
+                rows = conn.execute("SELECT * FROM papers ORDER BY created_at").fetchall()
+                return [self._row_to_dict(row) for row in rows]
+        finally:
+            conn.close()
