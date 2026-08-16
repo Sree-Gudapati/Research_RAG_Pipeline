@@ -1,0 +1,26 @@
+# Python environment
+RAG_ENV/
+__pycache__/
+*.pyc
+
+# Local Databases (Crucial!)
+lecture_db/
+chrome_langchain_db/
+
+# Data & OS files
+.DS_Store
+# Don't upload your lecture PDFs if they are copyrighted
+lectures/
+
+# Secrets
+.env
+
+# Local-only tooling (not part of the project itself, laptop-only)
+docs/superpowers/
+subagents_payload.json
+.understand-anything/
+openspec/
+
+# Local databases created by this project
+registry.db
+chroma_db/

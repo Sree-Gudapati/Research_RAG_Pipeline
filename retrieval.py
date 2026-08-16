@@ -71,17 +71,40 @@ class QueryDecomposer:
 # --- 4.3 & 4.4 Retriever & Context Expansion ---
 
 class HybridRetriever:
-    def __init__(self, vectorstore):
-        self.vectorstore = vectorstore
+    def __init__(self, vectorstore_manager, registry):
+        self.vectorstore_manager = vectorstore_manager
+        self.registry = registry
 
-    def retrieve_with_filter(self, query: str, allowed_types: List[str], k: int = 3) -> List[Any]:
-        """4.3 Execute sub-query against Vector DB with chunk_type filter."""
-        # Note: ChromaDB supports $in for list filtering
+    def _resolve_vectorstore(self, paper_id: str):
+        record = self.registry.get(paper_id)
+        if record is None or record["status"] != "complete":
+            raise ValueError(f"paper {paper_id!r} is not ingested yet — run ingest first")
+        return self.vectorstore_manager.get_collection(record["collection_name"])
+
+    def retrieve_with_filter(
+        self, query: str, allowed_types: List[str], paper_id: str = None, k: int = 3
+    ) -> List[Any]:
+        """Search a single paper's collection, or scatter-gather across every
+        completed paper's collection when paper_id is None."""
         search_kwargs = {"k": k}
         if allowed_types:
             search_kwargs["filter"] = {"chunk_type": {"$in": allowed_types}}
-            
-        return self.vectorstore.similarity_search(query, **search_kwargs)
+
+        if paper_id is not None:
+            vectorstore = self._resolve_vectorstore(paper_id)
+            return vectorstore.similarity_search(query, **search_kwargs)
+
+        complete_papers = self.registry.list_complete()
+        if not complete_papers:
+            raise ValueError("no papers have been ingested yet — run ingest first")
+
+        scored_docs = []
+        for pid in complete_papers:
+            vectorstore = self._resolve_vectorstore(pid)
+            scored_docs.extend(vectorstore.similarity_search_with_score(query, **search_kwargs))
+
+        scored_docs.sort(key=lambda pair: pair[1])
+        return [doc for doc, _score in scored_docs[:k]]
 
     def structural_context_expansion(self, doc, all_docs_in_memory: List[Dict]) -> str:
         """
@@ -89,12 +112,11 @@ class HybridRetriever:
         In a real database, we would query: SELECT * WHERE section_path == doc.metadata.section_path
         Here, we mock the expansion by returning the metadata explicitly.
         """
-        # If this is an equation, we ideally want the surrounding text.
+        paper_id = doc.metadata.get('paper_id', 'unknown_paper')
         section = doc.metadata.get('section_path', 'Unknown Section')
         chunk_type = doc.metadata.get('chunk_type', 'text')
-        
-        # Return the raw text, but framed by its structure
-        expanded_context = f"[Section: {section}] [Type: {chunk_type}]\n{doc.page_content}\n"
+
+        expanded_context = f"[Paper: {paper_id}] [Section: {section}] [Type: {chunk_type}]\n{doc.page_content}\n"
         return expanded_context
 
 # --- 4.5 Final Synthesis ---
@@ -106,9 +128,11 @@ class SynthesisChain:
         
         template = """Here is the question you need to answer:
         \n --- \n {question} \n --- \n
-        Here is the structurally retrieved context from the academic paper:
+        Here is the structurally retrieved context. It may span one or more academic papers;
+        each passage below is tagged with its source paper as [Paper: <arxiv_id>]:
         \n --- \n {context} \n --- \n
-        Answer the question comprehensively using only the context provided. If equations or figures are referenced, explain them clearly using the context only."""
+        Answer the question comprehensively using only the context provided. If equations or figures are referenced, explain them clearly using the context only.
+        If the context includes passages from more than one paper, be clear about which paper each part of your answer draws from."""
         
         self.prompt = ChatPromptTemplate.from_template(template)
         self.chain = self.prompt | self.llm | StrOutputParser()
@@ -119,35 +143,37 @@ class SynthesisChain:
 # --- Full Pipeline ---
 
 class AdvancedRagPipeline:
-    def __init__(self, vectorstore, llm=None):
+    def __init__(self, vectorstore_manager, registry, llm=None):
+        self.registry = registry
         self.router = SemanticRouter(llm=llm)
         self.decomposer = QueryDecomposer(llm=llm)
-        self.retriever = HybridRetriever(vectorstore)
+        self.retriever = HybridRetriever(vectorstore_manager, registry)
         self.synthesizer = SynthesisChain(llm=llm)
 
-    def run(self, question: str) -> str:
+    def run(self, question: str, paper_id: str = None) -> str:
+        if paper_id is not None:
+            record = self.registry.get(paper_id)
+            if record is None or record["status"] != "complete":
+                raise ValueError(f"paper {paper_id!r} is not ingested yet — run ingest first")
+
         logger.info(f"Original Query: {question}")
-        
-        # 1. Route
+
         allowed_types = self.router.route(question)
         logger.info(f"Routed chunk types: {allowed_types}")
-        
-        # 2. Decompose
+
         sub_queries = self.decomposer.decompose(question)
         logger.info(f"Decomposed sub-queries: {sub_queries}")
-        
-        # 3 & 4. Retrieve and Expand
+
         all_expanded_contexts = []
         for sq in sub_queries:
-            docs = self.retriever.retrieve_with_filter(sq, allowed_types)
+            docs = self.retriever.retrieve_with_filter(sq, allowed_types, paper_id=paper_id)
             for d in docs:
                 expanded = self.retriever.structural_context_expansion(d, [])
                 if expanded not in all_expanded_contexts:
                     all_expanded_contexts.append(expanded)
-                    
+
         full_context = "\n".join(all_expanded_contexts)
         logger.info("Context assembled. Synthesizing answer...")
-        
-        # 5. Synthesize
+
         answer = self.synthesizer.synthesize(question, full_context)
         return answer
