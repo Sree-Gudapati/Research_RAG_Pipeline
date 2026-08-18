@@ -24,3 +24,12 @@ openspec/
 # Local databases created by this project
 registry.db
 chroma_db/
+chroma_db_test/
+
+# Regenerable ingestion data (recreate via `python cli.py ingest <id>`)
+arxiv_data/
+
+# Testing & eval scripts/data — kept local only, not part of the deployable pipeline
+tests/
+evals/
+test_gemini.py
